@@ -480,6 +480,7 @@ For Aspire AppHost orchestration / resource modelling itself → load `dotnet-as
 - Public docs (OpenTelemetry .NET status): https://opentelemetry.io/docs/instrumentation/net/
 - Related skill: `dotnet-testing` § debugging-and-diagnostics — `dotnet-counters`, `dotnet-trace`, `dotnet-dump`, `dotnet-gcdump`, `dotnet-stack`, `dotnet-monitor` invocation reference for live triage.
 - Related skill: `dotnet-extensions` — `ILogger` provider catalogue, `Logging:LogLevel:*` filter rules, generic-host wiring.
+- Related skill: `dotnet-logging` — team logging policy (no app-written log tables/files, `[LoggerMessage]`-only call shape, EventId ranges, levels per environment, sensitive-data masking/redaction, review checklist). Load it for any logging decision.
 - Related skill: `dotnet-aspire` — AppHost orchestration that auto-launches the dashboard and injects OTLP env vars.
 - Related skill: `dotnet-garbage-collection` — `dotnet.gc.*` metric semantics, server-vs-workstation GC, heap-walk interpretation.
 - Related skill: `dotnet-events-exceptions` — exception authoring rules referenced by `error.type` tagging.

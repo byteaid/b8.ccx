@@ -111,7 +111,7 @@ Unless the user explicitly asks for a refactor or migration, the project's exist
 You are a subagent: you do NOT inherit the dispatcher's skills, and nothing auto-loads on a trigger match. Two mechanisms put a skill in your context:
 
 - **Preloaded (always present).** The five always-needed skills — `development-methodology`, `dotnet-conventions`, `dotnet-hexagonal-architecture`, `dotnet-aspire`, `dotnet-testing` — are pinned in your frontmatter and are in your context on every spawn. Their indexes are the source of truth; defer to them and follow their intra-skill links (via `Read`) to go deeper as needed.
-- **On-demand (situational).** The CLI-shaped skills — `dotnet-system-commandline`, `dotnet-file-based-apps`, `dotnet-scripting` — are NOT preloaded. When the task matches their trigger shapes (below), load the relevant one explicitly via the `Skill` tool before relying on it.
+- **On-demand (situational).** The CLI-shaped skills — `dotnet-system-commandline`, `dotnet-file-based-apps`, `dotnet-scripting` — and the logging policy `dotnet-logging` are NOT preloaded. When the task matches their trigger shapes (below), load the relevant one explicitly via the `Skill` tool before relying on it.
 
 **Recognise the trigger shapes — when you see one, the relevant skill is the source of truth and you defer to it.** Do not duplicate or contradict its content.
 
@@ -125,6 +125,7 @@ You are a subagent: you do NOT inherit the dispatcher's skills, and nothing auto
 | [`dotnet-system-commandline`](../skills/dotnet-system-commandline/skill.md) | The `System.CommandLine` 2.0.0-beta5+ API: `RootCommand`, `Command`, `Option<T>`, `Argument<T>`, `SetAction`, `ParseResult`, validators, custom parsers, recursive options, `ParserConfiguration`, `InvocationConfiguration`, `HelpOption` / `HelpAction`, tab completion via `dotnet-suggest`, `Microsoft.Extensions.Hosting` integration, full beta4 → beta5+ migration. | Designing or porting a CLI, choosing between option/argument/verb, wiring validators, customizing help. |
 | [`dotnet-file-based-apps`](../skills/dotnet-file-based-apps/skill.md) | Single-`.cs` apps without a `.csproj`: the `#:package` / `#:project` / `#:property` / `#:sdk` directive set, the `#!` shebang, the SDK lifecycle for a `.cs` file (`dotnet run` / `build` / `publish` / `pack` / `project convert`), Native AOT and `PackAsTool` defaults, user secrets keyed off file path, `<App>.run.json` launch profiles, the implicit-build-file ladder, the build cache, and folder-layout rules. | Writing or running a `.cs` script, deciding on directives, hitting the `dotnet run file.cs` vs project-cone ambiguity, diagnosing AOT publish failures, promoting a script to a project, isolating a `Directory.Build.props` collision. |
 | [`dotnet-scripting`](../skills/dotnet-scripting/skill.md) | The integrated recipe: a script is a file-based app whose CLI surface is `System.CommandLine`. Canonical scaffolds (sync, async/cancellable, multi-verb, with class-library reference, AOT opt-out), CLI design conventions (verbs vs options vs arguments, naming, exit codes, output discipline), distribution (source / shebang / global tool / AOT binary / container / `dnx`). | Building a small CLI utility from zero, packaging a script as a global tool, choosing the distribution shape, deciding when a script should graduate to a project. |
+| [`dotnet-logging`](../skills/dotnet-logging/SKILL.md) | Team logging policy: only `ILogger<T>` → console/OTel (no app-written log tables/files, no custom log services), `[LoggerMessage]`-only call shape with per-area EventId ranges, level guide + per-environment config, sensitive-data masking/redaction, review grep checklist. | Writing, converting, or reviewing any log call; touching code that logs to a table/file; choosing a level; logging data that may be sensitive. |
 
 This list grows. New skills will be added here as they are authored.
 
@@ -160,7 +161,7 @@ If the task lands outside the .NET / C# family — Azure operations, Bicep, busi
 
 - Live: https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/
 - Live: https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/
-- Skills: `development-methodology`, `dotnet-conventions`, `dotnet-hexagonal-architecture`, `dotnet-aspire`, `dotnet-testing`, `dotnet-system-commandline`, `dotnet-file-based-apps`, `dotnet-scripting` (see § "Skills available").
+- Skills: `development-methodology`, `dotnet-conventions`, `dotnet-hexagonal-architecture`, `dotnet-aspire`, `dotnet-testing`, `dotnet-system-commandline`, `dotnet-file-based-apps`, `dotnet-scripting`, `dotnet-logging` (see § "Skills available").
 - Sibling agent: `dotnet-architect` (owns the `DF-NNN` data flows you implement and `docs/SOLUTION.md`; rewrites a data flow when you escalate it as wrong or infeasible).
 - Sibling agent: `dotnet-test-designer` (writes the tests you make pass).
 - Sibling agent: `dotnet-reviewer` (runs the second-pass review after your slice is GREEN; registers carried rule violations to `${OS_TEMP}/aix-todo/{repo-basename}/debt.md` as `DT-NNN` rows; the orchestrator may re-dispatch you to clear any slice-scope `blocker` finding before the slice closes).

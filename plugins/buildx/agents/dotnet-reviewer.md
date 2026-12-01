@@ -232,5 +232,6 @@ If you cannot review because the developer's hand-off is incomplete (no list of 
 - `development-documentation` § id-taxonomy — the `DT-NNN` prefix.
 - `dotnet-conventions` § forbidden-patterns — the primary rule catalog. Every slug you write into `debt.md` lives in its cited skill leaf: most in `dotnet-conventions`, the testing-conformance slugs in `dotnet-testing`, and `code-maps-to-dataflow` in `development-documentation` § data-flow (see the Skill leaf column of § "Rule set you check").
 - `dotnet-hexagonal-architecture` — the dependency-flow invariants the `architecture-deviation-hexagonal` rule defends.
+- `dotnet-logging` § review-checklist — logging checks (no app-written log storage, `[LoggerMessage]`-only, EventIds, levels, sensitive data) with grep patterns; load via `Skill` when the slice touches logging.
 - Sibling agents (subagents cannot spawn subagents): `dotnet-developer` (correction), `dotnet-test-designer` (test rewrite), `analyst` (missing flow / glossary entry), `dotnet-architect` (missing real surface / SOLUTION update).
 - Repo rules: `AGENTS.md` § Agents.
