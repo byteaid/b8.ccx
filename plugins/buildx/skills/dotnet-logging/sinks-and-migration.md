@@ -41,8 +41,8 @@ builder.Logging.AddOpenTelemetry(o =>
    - Diagnostic (errors, progress, timings) → becomes an `ILogger` event.
    - Functional audit required by the business (who approved what, regulatory trail) → NOT logging. Keep it as domain data behind its own port with an explicit requirement; do not route it through `ILogger`, do not keep it in a "log" service. Escalate if no requirement documents it.
    - Noise (log-and-rethrow, "entering method X") → delete.
-3. **Design events per area.** One `XxxLog` partial class per area with an EventId range (see [loggermessage-patterns.md](loggermessage-patterns.md)). Map useful columns of the old row to **properties**: `Module`/`Process` → category (`ILogger<T>`) or scope; `Operation`/`Step` → template text + EventId; ids (batch, file, transaction) → properties or scope; `Duration` → `{ElapsedMs}`; `ErrorMessage`/`StackTrace` columns → the `Exception` parameter; free-text `Detail` → split into typed properties; sensitive columns → masked or dropped ([sensitive-data.md](sensitive-data.md)).
-4. **Replace call sites** with the generated methods; pick levels from [levels-and-configuration.md](levels-and-configuration.md). A legacy `try { } catch (ex) { _log.Insert(ex); throw; }` becomes no catch at all (the boundary logs), or a catch that does real work + one `XxxLog.Failed(logger, ex, ...)`.
+3. **Design events per area.** One `XxxLog` partial class per area with an EventId range (see [loggermessage-patterns.md](loggermessage-patterns.md)). Map useful columns of the old row to **properties**: `Module`/`Process` → category (`ILogger<T>`) or scope; `Operation`/`Step` → template text + EventId; ids (batch, file, transaction) → properties or scope; `Duration` → `{ElapsedMs}`; `ErrorMessage`/`StackTrace` columns → the `Exception` argument of `LogError(eventId, exception, …)` at the top layer; free-text `Detail` → split into typed properties; sensitive columns → masked or dropped ([sensitive-data.md](sensitive-data.md)).
+4. **Replace call sites** with the generated methods; pick levels from [levels-and-configuration.md](levels-and-configuration.md). A legacy `try { } catch (ex) { _log.Insert(ex); throw; }` becomes no catch at all (the top layer logs it once with `LogError(eventId, exception, …)`), or a catch that does real work (compensate, translate with inner, release) and rethrows — SKILL.md rule 11. Catches that swallow and return `false`/`null` are removed the same way.
 5. **Remove the custom log service entirely**: delete the interface, implementation, DI registration (`AddScoped<ILogService, ...>`), options, connection string / file path settings, and the folder-creation code. **No stubs**: no `NullLogService`, no no-op implementation kept "for compatibility", no `[Obsolete]` wrapper delegating to `ILogger`. Callers take `ILogger<T>` directly.
 6. **Data layer.** Remove the entity / `DbSet` / mapping / repository for the log table. Dropping the physical table and its historical data is a separate, explicit DBA decision — surface it, never drop in the same change.
 7. **Config.** Delete `LogPath`, `LogDirectory`, `EnableDbLog`, file-sink sections. Add `Logging:LogLevel` per [levels-and-configuration.md](levels-and-configuration.md).
@@ -63,12 +63,18 @@ internal static partial class ReconciliationLog   // range 2000–2099
         Message = "Reconciliation file {FileName} loaded with {RowCount} rows")]
     public static partial void FileLoaded(ILogger logger, string fileName, int rowCount);
 
-    [LoggerMessage(EventId = 2090, Level = LogLevel.Error,
-        Message = "Reconciliation file {FileName} failed")]
-    public static partial void FileFailed(ILogger logger, Exception exception, string fileName);
+    public static readonly EventId FileFailed = new(2090, nameof(FileFailed));   // exception event
 }
 
 ReconciliationLog.FileLoaded(_logger, fileName, rows);
+
+// Failure: no catch in the loader; the job loop (top layer) logs it once
+catch (Exception exception) when (exception is not OperationCanceledException)
+{
+#pragma warning disable CA1848 // Exception path: LogError overload, Exception first (team rule)
+    _logger.LogError(ReconciliationLog.FileFailed, exception, "Reconciliation file {FileName} failed", fileName);
+#pragma warning restore CA1848
+}
 ```
 
 File names are safe only when they carry no personal data; otherwise log a masked or hashed form.

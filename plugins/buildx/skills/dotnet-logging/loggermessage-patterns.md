@@ -14,7 +14,7 @@ Versus `logger.LogInformation(template, args)`: no boxing of value types, templa
 | Static extension | Fluent call sites (`logger.M(...)`) | first param `this ILogger logger` |
 | Instance | Messages used by exactly one type that already holds `ILogger` | `public sealed partial class Svc(ILogger<Svc> logger) { [LoggerMessage(...)] private partial void M(...); }` — logger from a field, or primary-ctor param (.NET 9+); field wins if both exist |
 
-Naming: class `{Area}Log`, `internal static partial`, one file `{Area}Log.cs` next to the area's code. Method names are verbs in past tense or state: `BatchStarted`, `ItemSkipped`, `DependencyRetrying`, `BatchFailed`.
+Naming: class `{Area}Log`, `internal static partial`, one file `{Area}Log.cs` next to the area's code. Method names are verbs in past tense or state: `BatchStarted`, `ItemSkipped`, `DependencyRetrying`, `BatchCompleted`.
 
 ## Constraints (generator-enforced)
 
@@ -81,14 +81,82 @@ using IDisposable? scope = logger.BeginScope("BatchId:{BatchId} FileId:{FileId}"
 
 ## Exceptions
 
+Exceptions are the one case logged through the `ILogger` extension overloads whose **first argument (after `EventId`) is the `Exception`** — not through `[LoggerMessage]`:
+
 ```csharp
-[LoggerMessage(EventId = 3090, Level = LogLevel.Error, Message = "Settlement batch {BatchId} failed")]
-public static partial void BatchFailed(ILogger logger, Exception exception, Guid batchId);
+// Minimal
+logger.LogError(exception, "Settlement batch {BatchId} failed", batchId);
+
+// Recommended: explicit EventId — LogError(EventId, Exception, string, params object[])
+internal static partial class SettlementLog   // range 3000–3099; x80–x99 = Error/Critical
+{
+    public static readonly EventId BatchFailed = new(3090, nameof(BatchFailed));
+    public static readonly EventId LedgerCorrupted = new(3099, nameof(LedgerCorrupted));
+}
+
+#pragma warning disable CA1848 // Exception path: LogError overload, Exception first (team rule)
+logger.LogError(SettlementLog.BatchFailed, exception, "Settlement batch {BatchId} failed", batchId);
+#pragma warning restore CA1848
 ```
 
-- Exception is the parameter → sinks get type, message, stack, inner chain as structured fields.
-- Log once, where the failure is decided (global handler or the catch that compensates). No log-and-rethrow.
+- `Exception` first → sinks record type, message, stack and inner chain as the log's exception (structured fields, not text).
+- Template: constant, English, PascalCase placeholders, describes the failed unit of work and its ids. Never `$"..."`, never `ex.Message` / `ex.ToString()` / `{Exception}` in the template or as an argument; never `LogError("...")` without the exception.
+- `LogCritical` with the same shape when the process cannot continue or data integrity is at risk.
+- Exception `EventId`s come from the area range (`x80–x99`) and are declared once as `static readonly EventId` next to the area's `[LoggerMessage]` methods.
+- Log **once**, in the top layer (global exception handler / middleware, message or job loop) — see § Catch blocks. No log-and-rethrow.
 - Exception messages you author must not contain sensitive data (they travel with the log).
+
+**CA1848 on these calls.** Exception paths are rare; the `params object[]` allocation and boxing are accepted. Preferred: narrow suppression at the call site (`#pragma warning disable/restore CA1848` around the single call, or `[SuppressMessage("Performance", "CA1848", Justification = "Exception path: LogError overload, Exception first")]` on the handler method) — the analyzer keeps guarding every other call. Allowed if the team prefers: project-level `<NoWarn>$(NoWarn);CA1848</NoWarn>` scoped to CA1848 only — then rule 2 is enforced by review (grep pattern 4) instead of the compiler. Never broaden the suppression to CA2254 / CA1727 / CA2017.
+
+## Catch blocks
+
+A `catch` in an inner layer exists only to **do something**; logging is not something. Allowed reasons (state it in a one-line comment on the catch):
+
+| Reason | Shape |
+|---|---|
+| Compensate / rollback | undo the partial work, then `throw;` |
+| Retry | bounded retry with Warning per attempt; final failure rethrows |
+| Translate | `throw new DomainException(ErrorCode.X, ..., exception);` — original kept as inner |
+| Release | release a lease/lock, abandon/dead-letter a message, then `throw;` |
+| Clean up | dispose/delete temporary resources (prefer `using` / `finally`) |
+
+Everything else has no catch: the exception reaches the top layer, which logs it once (§ Exceptions) and maps it to the response / message outcome.
+
+Forbidden: empty `catch { }`; catch that only logs then rethrows; catch that swallows and returns `false` / `0` / `null` / empty list / `new Response { Success = false }` hiding the cause; `throw ex;` (resets the stack — use `throw;` or wrap with inner); `catch (Exception)` that reports success. Expected cancellation (`OperationCanceledException` on shutdown) follows [levels-and-configuration.md](levels-and-configuration.md).
+
+```csharp
+// BEFORE — masks the error
+public async Task<bool> SaveAsync(Order order, CancellationToken ct)
+{
+    try
+    {
+        await _repository.SaveAsync(order, ct);
+        return true;
+    }
+    catch (Exception ex)
+    {
+        _logger.LogError("Error saving order: " + ex.Message);   // text only, no stack, no exception
+        return false;                                            // caller cannot tell why
+    }
+}
+
+// AFTER — inner layer: no catch; the top layer logs it once
+public Task SaveAsync(Order order, CancellationToken ct) => _repository.SaveAsync(order, ct);
+
+// AFTER — a catch that does real work: translate, keep the original as inner
+catch (DbUpdateConcurrencyException exception)   // Translate: concurrency conflict → domain error code
+{
+    throw new DomainException(ErrorCode.OrderConcurrencyConflict, "Order was modified concurrently", exception);
+}
+
+// Top layer (worker loop / exception handler middleware)
+catch (Exception exception) when (exception is not OperationCanceledException)
+{
+#pragma warning disable CA1848 // Exception path: LogError overload, Exception first (team rule)
+    logger.LogError(OrderLog.SaveFailed, exception, "Order {OrderId} save failed", orderId);
+#pragma warning restore CA1848
+}
+```
 
 ## Dynamic level
 
@@ -98,7 +166,7 @@ Omit `Level` and take a `LogLevel` parameter when the same event's severity depe
 
 | Id | Meaning |
 |---|---|
-| CA1848 | Use `LoggerMessage` delegates instead of `LoggerExtensions` calls |
+| CA1848 | Use `LoggerMessage` delegates instead of `LoggerExtensions` calls (suppressed only on exception `LogError`/`LogCritical` calls — § Exceptions) |
 | CA2254 | Template must be a static expression |
 | CA1727 | Use PascalCase for named placeholders |
 | CA2017 | Parameter count mismatch with template |
